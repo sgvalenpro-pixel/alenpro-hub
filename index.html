@@ -531,7 +531,7 @@ const SESSION_KEY = 'apu_session';
 // Sesión compartida con las apps de APu (mismo dominio): Firebase Authentication del proyecto
 // alenpro-inventario, app con nombre 'inventario' (Portería usa el mismo). Vence a las 12 horas.
 const appInventario = firebase.initializeApp({
-  apiKey: "AIzaSyBiHo_6dQMOKEMuGpDgOFNMxlFXGKCONDA",
+  apiKey: "AIzaSyB7KbW_QX-ymuRxwNh9byx6hICLEUcRpKE",
   authDomain: "alenpro-inventario.firebaseapp.com",
   databaseURL: "https://alenpro-inventario-default-rtdb.firebaseio.com/",
   projectId: "alenpro-inventario"
@@ -669,9 +669,10 @@ loginForm.addEventListener('submit', async (e) => {
       await authApu.signInWithEmailAndPassword(correoUsuario(usuario.id), claveDePin(pin));
     } catch (e) {
       const code = e && e.code || '';
-      if (code === 'auth/operation-not-allowed' && usuario.migrar && await hashMigracion(pin) === usuario.migrar) {
-        // Red de seguridad: si Firebase aún no tiene activado el ingreso con correo, el hub sigue funcionando como antes
-        console.warn('Firebase Auth sin activar: ingreso con el método anterior');
+      const esCredencial = ['auth/invalid-credential','auth/user-not-found','auth/invalid-login-credentials','auth/wrong-password','auth/too-many-requests'].includes(code);
+      if (!esCredencial && usuario.migrar && await hashMigracion(pin) === usuario.migrar) {
+        // Red de seguridad: si Firebase Auth falla por configuración (no por PIN), el hub sigue funcionando como antes
+        console.warn('Firebase Auth no disponible (' + code + '): ingreso con el método anterior');
       } else if (!['auth/invalid-credential','auth/user-not-found','auth/invalid-login-credentials'].includes(code) || !(await migrarUsuario(usuario, pin))) throw e;
     }
     sessionStorage.setItem(SESSION_KEY, JSON.stringify({ user: usuario.nombre, id: usuario.id, ts: Date.now() }));
