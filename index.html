@@ -100,6 +100,21 @@ html,body{min-height:100%;background:#f7f7f5;font-family:-apple-system,BlinkMacS
 .calendar-upcoming-actions button{background:none;border:none;cursor:pointer;font-size:14px;color:#999}
 .calendar-upcoming-actions button:hover{color:#111111}
 .calendar-empty{font-size:12px;color:#aaa;padding:8px 0}
+/* Programación de producción (la publica Portería › Control de Horas) */
+.calendar-day.has-procesos{background:#FFFBEE}
+.calendar-day-prod{width:14px;height:3px;border-radius:2px;background:#111111;margin-top:2px}
+.prod-day{padding:10px 0;border-bottom:1px solid #f7f7f5;cursor:pointer}
+.prod-day:last-child{border-bottom:none}
+.prod-day-head{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.prod-block{margin:0 0 6px 0;font-size:13px;line-height:1.45}
+.prod-block-area{font-weight:700}
+.prod-block-meta{font-size:12px;color:#666}
+.prod-legend{display:flex;gap:14px;font-size:11px;color:#888;margin-top:10px}
+.prod-legend span{display:inline-flex;align-items:center;gap:5px}
+.prod-turno{font-size:12px;color:#555;margin:2px 0 0 0}
+.prod-turno b{color:#111111}
+#dayModal .modal-card{max-width:480px;max-height:85vh;overflow:auto}
+.day-section-title{font-size:11px;font-weight:700;color:#888;text-transform:uppercase;letter-spacing:.03em;margin:10px 0 4px}
 .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center;z-index:150;padding:20px}
 .modal-card{background:#ffffff;border-radius:16px;padding:26px;max-width:360px;width:100%;text-align:left}
 .modal-title{font-size:16px;font-weight:600;margin-bottom:16px}
@@ -424,9 +439,14 @@ html,body{min-height:100%;background:#f7f7f5;font-family:-apple-system,BlinkMacS
     <div class="calendar-add-row">
       <button class="calendar-add-btn" id="calAddBtn" type="button">+ Agregar fecha importante</button>
     </div>
+    <div class="prod-legend"><span><span class="calendar-day-dot"></span> Fecha importante</span><span><span class="calendar-day-prod" style="margin:0"></span> Programación de producción</span></div>
     <div class="calendar-upcoming">
       <div class="calendar-upcoming-title">Próximas fechas importantes</div>
       <div id="calUpcomingList"></div>
+    </div>
+    <div class="calendar-upcoming">
+      <div class="calendar-upcoming-title">Programación de producción</div>
+      <div id="calProdList"><div class="calendar-empty">Cargando…</div></div>
     </div>
   </div>
 </aside>
@@ -485,6 +505,7 @@ html,body{min-height:100%;background:#f7f7f5;font-family:-apple-system,BlinkMacS
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script>
 const SESSION_KEY = 'apu_session';
 
@@ -637,6 +658,7 @@ let todayParts = bogotaTodayParts();
 let todayKey = dateKey(todayParts.year, todayParts.month - 1, todayParts.day);
 let calViewYear = todayParts.year;
 let calViewMonth = todayParts.month - 1; // 0-11
+let calProcesos = {}; // programación de producción { 'YYYY-MM-DD': [ {area, producto, observaciones, turnos:[{horario, personas}]} ] }
 let calEvents = {}; // { 'YYYY-MM-DD': [ {id, fecha, titulo, descripcion} ] }
 
 const calTitle = document.getElementById('calTitle');
@@ -784,6 +806,12 @@ function renderCalendar(){
           div.appendChild(count);
         }
       }
+      if (calProcesos[key] && calProcesos[key].length) {
+        div.classList.add('has-procesos');
+        const bar = document.createElement('div');
+        bar.className = 'calendar-day-prod';
+        div.appendChild(bar);
+      }
       div.addEventListener('click', () => openDayModal(key));
     }
 
@@ -860,6 +888,14 @@ function closeDayModal(){
 function renderDayModalEvents(){
   dayModalEventsList.innerHTML = '';
   const events = (calEvents[currentDayKey] || []).slice().sort((a, b) => (a.titulo || '').localeCompare(b.titulo || ''));
+  const procesos = calProcesos[currentDayKey] || [];
+  if (procesos.length) {
+    const t = document.createElement('div'); t.className = 'day-section-title'; t.textContent = 'Programación de producción';
+    dayModalEventsList.appendChild(t);
+    procesos.forEach(b => dayModalEventsList.appendChild(bloqueProceso(b, true)));
+    if (events.length) { const t2 = document.createElement('div'); t2.className = 'day-section-title'; t2.textContent = 'Fechas importantes'; dayModalEventsList.appendChild(t2); }
+  }
+  if (!events.length && procesos.length) return;
 
   if (!events.length) {
     const empty = document.createElement('div');
@@ -932,6 +968,79 @@ db.collection('eventos').onSnapshot(snapshot => {
   if (dayModal.style.display === 'flex' && currentDayKey) renderDayModalEvents();
 }, err => console.error('Error cargando eventos del calendario:', err));
 
+// ---- Programación de producción: la publica Portería › Control de Horas al importar el Excel de producción ----
+const appInventario = firebase.initializeApp({
+  apiKey: "AIzaSyBiHo_6dQMOKEMuGpDgOFNMxlFXGKCONDA",
+  authDomain: "alenpro-inventario.firebaseapp.com",
+  databaseURL: "https://alenpro-inventario-default-rtdb.firebaseio.com/",
+  projectId: "alenpro-inventario"
+}, 'inventario');
+const calProdList = document.getElementById('calProdList');
+
+function bloqueProceso(b, conPersonas){
+  const el = document.createElement('div');
+  el.className = 'prod-block';
+  const area = document.createElement('div');
+  area.innerHTML = '';
+  const a = document.createElement('span'); a.className = 'prod-block-area'; a.textContent = b.area || 'Proceso';
+  area.appendChild(a);
+  if (b.producto) { const pr = document.createElement('span'); pr.textContent = ' · ' + b.producto; area.appendChild(pr); }
+  el.appendChild(area);
+  (b.turnos || []).forEach(t => {
+    const tl = document.createElement('div'); tl.className = 'prod-turno';
+    const h = document.createElement('b'); h.textContent = t.horario; tl.appendChild(h);
+    const n = (t.personas || []).length;
+    tl.appendChild(document.createTextNode(conPersonas ? ': ' + (t.personas || []).join(', ') : ` · ${n} persona${n === 1 ? '' : 's'}`));
+    el.appendChild(tl);
+  });
+  if ((b.observaciones || []).length) {
+    const ob = document.createElement('div'); ob.className = 'prod-block-meta'; ob.textContent = b.observaciones.join(' · ');
+    el.appendChild(ob);
+  }
+  return el;
+}
+
+function renderProduccion(){
+  calProdList.innerHTML = '';
+  const fechas = Object.keys(calProcesos).filter(f => f >= todayKey && calProcesos[f].length).sort().slice(0, 4);
+  if (!fechas.length) {
+    const empty = document.createElement('div'); empty.className = 'calendar-empty';
+    empty.textContent = 'Aún no hay programación publicada para los próximos días.';
+    calProdList.appendChild(empty);
+    return;
+  }
+  fechas.forEach(f => {
+    const [, m, d] = f.split('-');
+    const day = document.createElement('div'); day.className = 'prod-day';
+    const head = document.createElement('div'); head.className = 'prod-day-head';
+    const chip = document.createElement('div'); chip.className = 'calendar-upcoming-date';
+    chip.textContent = `${d} ${MESES[+m - 1].slice(0, 3)}`;
+    const lbl = document.createElement('div'); lbl.style.fontSize = '12px'; lbl.style.color = '#888';
+    lbl.textContent = f === todayKey ? 'Hoy' : formatDayLong(f);
+    head.appendChild(chip); head.appendChild(lbl); day.appendChild(head);
+    calProcesos[f].forEach(b => day.appendChild(bloqueProceso(b, false)));
+    day.addEventListener('click', () => openDayModal(f));
+    calProdList.appendChild(day);
+  });
+}
+
+(function escucharProcesos(){
+  const desde = new Date(Date.UTC(todayParts.year, todayParts.month - 1, todayParts.day - 60)).toISOString().slice(0, 10);
+  appInventario.database().ref('porteria/ControlHoras/procesos').orderByKey().startAt(desde).on('value', snap => {
+    calProcesos = {};
+    const v = snap.val() || {};
+    Object.entries(v).forEach(([f, dia]) => {
+      calProcesos[f] = Object.values(dia || {}).filter(b => b && typeof b === 'object').sort((a, b) => (a.orden || 0) - (b.orden || 0));
+    });
+    renderCalendar();
+    renderProduccion();
+    if (dayModal.style.display === 'flex' && currentDayKey) renderDayModalEvents();
+  }, err => {
+    console.error('Error cargando la programación de producción:', err);
+    calProdList.innerHTML = '<div class="calendar-empty">No se pudo cargar la programación.</div>';
+  });
+})();
+
 renderCalendar();
 renderUpcoming();
 
@@ -943,6 +1052,7 @@ setInterval(() => {
     todayKey = freshKey;
     renderCalendar();
     renderUpcoming();
+    renderProduccion();
   }
 }, 60000);
 
