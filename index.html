@@ -508,32 +508,53 @@ html,body{min-height:100%;background:#f7f7f5;font-family:-apple-system,BlinkMacS
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script>
 const SESSION_KEY = 'apu_session';
-// Sesión compartida con las apps de APu (mismo dominio): Portería la usa para dar acceso
-// a Administración, TH, SST y Contabilidad sin volver a pedir PIN. Vence a las 12 horas.
-const SSO_KEY = 'apu_sso';
-const SSO_HORAS = 12;
-async function apuHash(pin){
+// Sesión compartida con las apps de APu (mismo dominio): Firebase Authentication del proyecto
+// alenpro-inventario, app con nombre 'inventario' (Portería usa el mismo). Vence a las 12 horas.
+const appInventario = firebase.initializeApp({
+  apiKey: "AIzaSyBiHo_6dQMOKEMuGpDgOFNMxlFXGKCONDA",
+  authDomain: "alenpro-inventario.firebaseapp.com",
+  databaseURL: "https://alenpro-inventario-default-rtdb.firebaseio.com/",
+  projectId: "alenpro-inventario"
+}, 'inventario');
+const authApu = appInventario.auth();
+const HORAS_SESION = 12;
+const correoUsuario = id => `${id}@apu.alenpro.co`;
+const claveDePin = pin => `APu-${pin}-alenpro`;
+async function hashMigracion(pin){
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('apu:' + pin));
   return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
 }
-window.apuHash = apuHash;
-function guardarSSO(usuario){
-  try { localStorage.setItem(SSO_KEY, JSON.stringify({ id: usuario.id, nombre: usuario.nombre, exp: Date.now() + SSO_HORAS * 3600 * 1000 })); } catch (e) {}
+// Primer ingreso de un usuario que aún no tiene cuenta interna: crea la cuenta y su rol
+async function migrarUsuario(usuario, pin){
+  if (!usuario.migrar || await hashMigracion(pin) !== usuario.migrar) return false;
+  try {
+    const cred = await authApu.createUserWithEmailAndPassword(correoUsuario(usuario.id), claveDePin(pin));
+    await appInventario.database().ref('porteria/ControlHoras/roles/' + cred.user.uid).set({ rol: usuario.id, nombre: usuario.nombre, desde: Date.now() });
+    return true;
+  } catch (e) {
+    if (e && e.code === 'auth/email-already-in-use') return false;   // ya tiene cuenta: el PIN no coincide
+    throw e;
+  }
 }
 
-// Para agregar usuarios: editar este array. pinHash = SHA-256 de 'apu:' + PIN
-// (calcúlalo en la consola del navegador con: await apuHash('1234'))
+// Usuarios del APu. El PIN NO está en el código: cada usuario tiene una cuenta interna de Firebase
+// (<id>@apu.alenpro.co, contraseña derivada del PIN) y Firebase lo verifica en su servidor.
+// Para agregar un usuario: crear la cuenta en Firebase Authentication (proyecto alenpro-inventario),
+// agregar su rol en porteria/ControlHoras/roles/{uid} = {rol: id, nombre} y añadirlo aquí.
+// MIGRACIÓN (temporal): 'migrar' es el PIN anterior cifrado. La primera vez que cada usuario ingresa,
+// si aún no tiene cuenta, se verifica contra este valor y se crea su cuenta interna con su rol.
+// Cuando todos hayan ingresado una vez, se borran estos valores y el código de migración.
 const USUARIOS = [
-  { id: 'admin',        nombre: 'ADMINISTRACION',         pinHash: 'bd2bd86370f3af8b49172b000a9a89fad88626e7fb6558572be9813965d53aed' },
-  { id: 'calidad',      nombre: 'CALIDAD',                pinHash: 'f1b5a23fd730f65f2e7c76c73f4e4862022076a8504f5ba8b5d81787d9067c06' },
-  { id: 'samuel',       nombre: 'COMERCIAL',              pinHash: 'bde4a1f4fad7e98a3e395961b49613a8060c1f9429cd3aa304bc80e5d4c4e2e7' },
-  { id: 'contabilidad', nombre: 'CONTABILIDAD',           pinHash: 'e63575b11dc4f9c138c2ee12cd2e4ba9612d74cfdf759ea05bf86d71de5dd3e0' },
-  { id: 'gerencia',     nombre: 'GERENCIA',               pinHash: '0459e81621efc96df5d490e065acf81dc5085c8e3c29952367524d5f600aaf40' },
-  { id: 'logistica',    nombre: 'LOGISTICA',              pinHash: '523c1064ebcc1b011b540a8c89737b51ca945c5bd44f5d59ed431f4c71d7e719' },
-  { id: 'daniela',      nombre: 'PLANEACION',             pinHash: 'fbf6479254837f9a92ad8fbe7e681795c63daab0c06027035ca0d41f0877ff43' },
-  { id: 'produccion',   nombre: 'PRODUCCIÓN',             pinHash: '0702a8bb6fc4cedfe8c6c2350c878fe61efcab5ce74461f6ced3e4d5ee83a572' },
-  { id: 'sst',          nombre: 'SISTEMA DE GESTIÓN SST', pinHash: 'a8dc2ff967114486971b16b2bf63993292505bc435d3afeb7e8c89e6e8c430f0' },
-  { id: 'talento',      nombre: 'TALENTO HUMANO',         pinHash: '3904e1634635481574294126d21e9c586948521d0fb738363c68e5aa40880e1a' }
+  { id: 'admin',        nombre: 'ADMINISTRACION', migrar: 'bd2bd86370f3af8b49172b000a9a89fad88626e7fb6558572be9813965d53aed' },
+  { id: 'calidad',      nombre: 'CALIDAD', migrar: 'f1b5a23fd730f65f2e7c76c73f4e4862022076a8504f5ba8b5d81787d9067c06' },
+  { id: 'samuel',       nombre: 'COMERCIAL', migrar: 'bde4a1f4fad7e98a3e395961b49613a8060c1f9429cd3aa304bc80e5d4c4e2e7' },
+  { id: 'contabilidad', nombre: 'CONTABILIDAD', migrar: 'e63575b11dc4f9c138c2ee12cd2e4ba9612d74cfdf759ea05bf86d71de5dd3e0' },
+  { id: 'gerencia',     nombre: 'GERENCIA', migrar: '0459e81621efc96df5d490e065acf81dc5085c8e3c29952367524d5f600aaf40' },
+  { id: 'logistica',    nombre: 'LOGISTICA', migrar: '523c1064ebcc1b011b540a8c89737b51ca945c5bd44f5d59ed431f4c71d7e719' },
+  { id: 'daniela',      nombre: 'PLANEACION', migrar: 'fbf6479254837f9a92ad8fbe7e681795c63daab0c06027035ca0d41f0877ff43' },
+  { id: 'produccion',   nombre: 'PRODUCCIÓN', migrar: '0702a8bb6fc4cedfe8c6c2350c878fe61efcab5ce74461f6ced3e4d5ee83a572' },
+  { id: 'sst',          nombre: 'SISTEMA DE GESTIÓN SST', migrar: 'a8dc2ff967114486971b16b2bf63993292505bc435d3afeb7e8c89e6e8c430f0' },
+  { id: 'talento',      nombre: 'TALENTO HUMANO', migrar: '3904e1634635481574294126d21e9c586948521d0fb738363c68e5aa40880e1a' }
 ];
 
 const loginScreen = document.getElementById('login-screen');
@@ -621,13 +642,27 @@ loginForm.addEventListener('submit', async (e) => {
   }
   loginBtn.disabled = true;
   const usuario = USUARIOS.find(u => u.id === username);
-  if (usuario && await apuHash(pin) === usuario.pinHash) {
+  try {
+    if (!usuario) throw { code: 'auth/invalid-credential' };
+    localStorage.setItem('apu_auth_ts', String(Date.now()));
+    try {
+      await authApu.signInWithEmailAndPassword(correoUsuario(usuario.id), claveDePin(pin));
+    } catch (e) {
+      const code = e && e.code || '';
+      if (code === 'auth/operation-not-allowed' && usuario.migrar && await hashMigracion(pin) === usuario.migrar) {
+        // Red de seguridad: si Firebase aún no tiene activado el ingreso con correo, el hub sigue funcionando como antes
+        console.warn('Firebase Auth sin activar: ingreso con el método anterior');
+      } else if (!['auth/invalid-credential','auth/user-not-found','auth/invalid-login-credentials'].includes(code) || !(await migrarUsuario(usuario, pin))) throw e;
+    }
     sessionStorage.setItem(SESSION_KEY, JSON.stringify({ user: usuario.nombre, id: usuario.id, ts: Date.now() }));
-    guardarSSO(usuario);
     loginBtn.disabled = false;
     showHubWithLoading(usuario.nombre);
-  } else {
-    loginError.textContent = 'PIN incorrecto.';
+  } catch (err) {
+    const code = err && err.code || '';
+    loginError.textContent = code === 'auth/too-many-requests' ? 'Demasiados intentos. Espera unos minutos.'
+      : ['auth/invalid-credential','auth/wrong-password','auth/user-not-found','auth/invalid-login-credentials'].includes(code) ? 'PIN incorrecto.'
+      : 'No se pudo verificar el PIN. Revisa la conexión.';
+    if (!['auth/too-many-requests','auth/invalid-credential','auth/wrong-password','auth/user-not-found','auth/invalid-login-credentials'].includes(code)) console.error(err);
     clearPin(true);
     loginBtn.disabled = false;
   }
@@ -635,7 +670,8 @@ loginForm.addEventListener('submit', async (e) => {
 
 logoutBtn.addEventListener('click', () => {
   sessionStorage.removeItem(SESSION_KEY);
-  try { localStorage.removeItem(SSO_KEY); } catch (e) {}
+  try { localStorage.removeItem('apu_auth_ts'); } catch (e) {}
+  authApu.signOut().catch(err => console.error(err));
   loginUser.selectedIndex = 0;
   loginError.textContent = '';
   loginBtn.disabled = false;
@@ -984,12 +1020,6 @@ db.collection('eventos').onSnapshot(snapshot => {
 }, err => console.error('Error cargando eventos del calendario:', err));
 
 // ---- Programación de producción: la publica Portería › Control de Horas al importar el Excel de producción ----
-const appInventario = firebase.initializeApp({
-  apiKey: "AIzaSyBiHo_6dQMOKEMuGpDgOFNMxlFXGKCONDA",
-  authDomain: "alenpro-inventario.firebaseapp.com",
-  databaseURL: "https://alenpro-inventario-default-rtdb.firebaseio.com/",
-  projectId: "alenpro-inventario"
-}, 'inventario');
 const calProdList = document.getElementById('calProdList');
 
 function bloqueProceso(b, conPersonas){
@@ -1039,9 +1069,12 @@ function renderProduccion(){
   });
 }
 
-(function escucharProcesos(){
+let refProcesos = null;
+function escucharProcesos(){
+  if (refProcesos) return;
   const desde = new Date(Date.UTC(todayParts.year, todayParts.month - 1, todayParts.day - 60)).toISOString().slice(0, 10);
-  appInventario.database().ref('porteria/ControlHoras/procesos').orderByKey().startAt(desde).on('value', snap => {
+  refProcesos = appInventario.database().ref('porteria/ControlHoras/procesos').orderByKey().startAt(desde);
+  refProcesos.on('value', snap => {
     calProcesos = {};
     const v = snap.val() || {};
     Object.entries(v).forEach(([f, dia]) => {
@@ -1054,10 +1087,23 @@ function renderProduccion(){
     console.error('Error cargando la programación de producción:', err);
     calProdList.innerHTML = '<div class="calendar-empty">No se pudo cargar la programación.</div>';
   });
-})();
+}
+function dejarDeEscucharProcesos(){
+  if (refProcesos) { refProcesos.off(); refProcesos = null; }
+  calProcesos = {}; renderCalendar(); renderProduccion();
+}
 
 renderCalendar();
 renderUpcoming();
+
+// Cierra la sesión al vencer las 12 horas aunque la pestaña siga abierta
+setInterval(() => {
+  const desde = Number(localStorage.getItem('apu_auth_ts') || 0);
+  if (authApu.currentUser && (!desde || Date.now() - desde > HORAS_SESION * 3600e3)) {
+    localStorage.removeItem('apu_auth_ts'); sessionStorage.removeItem(SESSION_KEY);
+    authApu.signOut().finally(() => showLogin());
+  }
+}, 60000);
 
 setInterval(() => {
   const fresh = bogotaTodayParts();
@@ -1071,22 +1117,23 @@ setInterval(() => {
   }
 }, 60000);
 
-(async function init(){
-  const session = sessionStorage.getItem(SESSION_KEY);
-  if (session) {
-    try {
-      const parsed = JSON.parse(session);
-      if (parsed && parsed.user) {
-        const u = USUARIOS.find(x => x.id === parsed.id || x.nombre === parsed.user);
-        if (u) guardarSSO(u);
-        showHub(parsed.user);
-        return;
-      }
-    } catch (e) {}
-  }
-  showLogin();
+// Inicio: el hub se muestra solo si la pestaña tiene sesión y Firebase confirma la cuenta (y no ha vencido)
+let hubIniciado = false;
+authApu.onAuthStateChanged(user => {
+  const desde = Number(localStorage.getItem('apu_auth_ts') || 0);
+  const vencida = !desde || Date.now() - desde > HORAS_SESION * 3600e3;
+  if (user && vencida) { authApu.signOut(); localStorage.removeItem('apu_auth_ts'); return; }
+  if (user && /^portero\./.test(user.email || '')) user = null;   // en el equipo de portería: un portero no abre el hub
+  if (user) escucharProcesos(); else dejarDeEscucharProcesos();
+  if (hubIniciado) { if (!user && hubScreen.style.display !== 'none') { sessionStorage.removeItem(SESSION_KEY); showLogin(); } return; }
+  hubIniciado = true;
+  let parsed = null;
+  try { parsed = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null'); } catch (e) {}
   loadUserOptions();
-})();
+  if (user && parsed && parsed.user) { showHub(parsed.user); return; }
+  sessionStorage.removeItem(SESSION_KEY);
+  showLogin();
+});
 </script>
 
 </body>
