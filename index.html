@@ -730,6 +730,8 @@ let todayParts = bogotaTodayParts();
 let todayKey = dateKey(todayParts.year, todayParts.month - 1, todayParts.day);
 let calViewYear = todayParts.year;
 let calViewMonth = todayParts.month - 1; // 0-11
+// Firebase puede devolver una lista como objeto {0:…,1:…}
+const arr = x => Array.isArray(x) ? x : Object.values(x || {});
 let calProcesos = {}; // programación de producción { 'YYYY-MM-DD': [ {area, producto, observaciones, turnos:[{horario, personas}]} ] }
 let calEvents = {}; // { 'YYYY-MM-DD': [ {id, fecha, titulo, descripcion} ] }
 
@@ -1052,15 +1054,15 @@ function bloqueProceso(b, conPersonas){
   area.appendChild(a);
   if (b.producto) { const pr = document.createElement('span'); pr.textContent = ' · ' + b.producto; area.appendChild(pr); }
   el.appendChild(area);
-  (b.turnos || []).forEach(t => {
+  arr(b.turnos).forEach(t => {
     const tl = document.createElement('div'); tl.className = 'prod-turno';
     const h = document.createElement('b'); h.textContent = t.horario; tl.appendChild(h);
-    const n = (t.personas || []).length;
-    tl.appendChild(document.createTextNode(conPersonas ? ': ' + (t.personas || []).join(', ') : ` · ${n} persona${n === 1 ? '' : 's'}`));
+    const n = arr(t.personas).length;
+    tl.appendChild(document.createTextNode(conPersonas ? ': ' + arr(t.personas).join(', ') : ` · ${n} persona${n === 1 ? '' : 's'}`));
     el.appendChild(tl);
   });
-  if ((b.observaciones || []).length) {
-    const ob = document.createElement('div'); ob.className = 'prod-block-meta'; ob.textContent = b.observaciones.join(' · ');
+  if (arr(b.observaciones).length) {
+    const ob = document.createElement('div'); ob.className = 'prod-block-meta'; ob.textContent = arr(b.observaciones).join(' · ');
     el.appendChild(ob);
   }
   return el;
