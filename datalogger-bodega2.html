@@ -95,7 +95,7 @@ dd{min-width:0}
         <div class="unit"><b id="h">0</b><span>h</span></div>
         <div class="unit"><b id="m">0</b><span>min</span></div>
       </div>
-      <span class="since">Desde el <span id="start">15 oct 2026, 10:28</span> · actualizado <span id="now">—</span></span>
+      <span class="since">Desde el <span id="start">14 dic 2026, 16:30</span> · actualizado <span id="now">—</span></span>
     </section>
 
     <section class="mem">
@@ -118,18 +118,18 @@ dd{min-width:0}
         <dt>Intervalo</dt><dd class="num">5 min</dd>
         <dt>Alarma temperatura</dt><dd><span class="num">12 – 33 °C</span> (fichas técnicas)</dd>
         <dt>Alarma humedad</dt><dd><span class="num">30 – 75 % HR</span> (criterio interno)</dd>
-        <dt>Medición anterior</dt><dd>2 al 8 de octubre: <span class="num">5,2 h</span> sobre 33 °C y <span class="num">56,2 h</span> sobre 75 % HR</dd>
+        <dt>Medición anterior</dt><dd>15 oct al 11 dic 2026 (57 días): <span class="num">119,8 h</span> sobre 33 °C (pico 37,4 °C) y <span class="num">451,3 h</span> sobre 75 % HR</dd>
       </dl>
     </section>
 
-    <p class="note">El contador parte de la hora en que se configuró el equipo. El arranque se hace a mano en la bodega, así que la fecha exacta de inicio se confirma al descargar los datos. Al descargar, la medición se detiene.</p>
+    <p class="note">El contador parte del 14 de diciembre de 2026, cuando el equipo se activó en Bodega 2 (hora aproximada: 4:30 p. m.). La hora exacta de inicio se confirma al descargar los datos. Al descargar, la medición se detiene.</p>
   </div>
 </main>
 
 <script>
 (function(){
   // Datos de la medición en curso: actualizar aquí al iniciar una nueva medición
-  var START = new Date('2026-10-15T10:28:00-05:00').getTime();
+  var START = new Date('2026-12-14T16:30:00-05:00').getTime(); // activado en Bodega 2 el 14/12/2026 (hora aproximada)
   var INTERVAL_MS = 5 * 60 * 1000;
   var CAPACITY = 16350; // lecturas por canal con intervalo de 5 min (56 d 18 h 30 min)
 
