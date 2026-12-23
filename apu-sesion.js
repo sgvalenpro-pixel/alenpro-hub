@@ -18,7 +18,7 @@
 export const HUB_URL = 'https://sgvalenpro-pixel.github.io/alenpro-hub/';
 
 export const FIREBASE_APU = {
-  apiKey: "AIzaSyBiHo_6dQMOKEMuGpDgOFNMxlFXGKCONDA",
+  apiKey: "AIzaSyB7KbW_QX-ymuRxwNh9byx6hICLEUcRpKE",
   authDomain: "alenpro-inventario.firebaseapp.com",
   databaseURL: "https://alenpro-inventario-default-rtdb.firebaseio.com",
   projectId: "alenpro-inventario"
